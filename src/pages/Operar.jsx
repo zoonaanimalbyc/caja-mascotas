@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { DENOMS, TIPOS_MOV } from '../config';
 import { useRecordatorioArqueo, pedirPermisoNotificaciones, mostrarNotificacion } from '../utils/recordatorios';
@@ -31,6 +31,7 @@ export default function Operar({ sede, user }) {
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [guardandoPin, setGuardandoPin] = useState(false);
+  const enviandoRef = useRef(false); // evita guardar dos veces con Enter repetido
 
   const [res, setRes] = useState(null);
   const [error, setError] = useState('');
@@ -74,7 +75,8 @@ export default function Operar({ sede, user }) {
     const total_egresos = sum('EGRESO');
     const total_fletes = sum('FLETE');
     const total_spa = sum('SPA');
-    const total_spa_efectivo = sum('SPA_EFECTIVO');
+    const total_spa_efectivo = sum('SPA_EFECTIVO'); // va a la cajita del spa: no afecta la caja
+    const total_spa_qr = sum('SPA_QR');
 
     const arqueosTurno = arqueosHoy.filter(a => {
       if (a.tipo === 'cierre') return false;
@@ -87,12 +89,12 @@ export default function Operar({ sede, user }) {
     const ventasSiigoActual = ultimoArqueo ? (Number(ultimoArqueo.ventas_siigo) || 0) : 0;
     const contadoActual = ultimoArqueo ? (Number(ultimoArqueo.total) || 0) : saldoInicial;
 
-    const esperado = saldoInicial + ventasSiigoActual + total_ingresos - total_egresos - total_fletes - total_spa - total_spa_efectivo;
+    const esperado = saldoInicial + ventasSiigoActual + total_ingresos - total_egresos - total_fletes - total_spa;
     const diferencia = contadoActual - esperado;
 
     return {
       usuario: turnoData.usuario_apertura, horaApertura, saldoInicial, ventasSiigoActual,
-      total_ingresos, total_egresos, total_fletes, total_spa, total_spa_efectivo, esperado, contadoActual,
+      total_ingresos, total_egresos, total_fletes, total_spa, total_spa_efectivo, total_spa_qr, esperado, contadoActual,
       diferencia, ultimoArqueo, tieneArqueoParcial: !!ultimoArqueo,
     };
   })();
@@ -204,8 +206,9 @@ export default function Operar({ sede, user }) {
   function cerrarPinModal() { setPinModalAbierto(false); setPin(''); setPinError(''); setPinAccion(null); }
 
   async function confirmarPin() {
-    if (guardandoPin) return;
+    if (enviandoRef.current) return;
     if (!pin || pin.length < 4) { setPinError('Ingresa tu PIN'); return; }
+    enviandoRef.current = true;
     setGuardandoPin(true); setPinError('');
     
     try {
@@ -274,7 +277,7 @@ export default function Operar({ sede, user }) {
 
     } catch (e) {
       setPinError(e.message); setPin('');
-    } finally { setGuardandoPin(false); }
+    } finally { enviandoRef.current = false; setGuardandoPin(false); }
   }
 
   async function abrirTurno() {
@@ -587,6 +590,8 @@ export default function Operar({ sede, user }) {
             </p>
             <p><span>Contado</span><b>{fmt(res.contado)}</b></p>
             <p><span>Diferencia</span><b>{fmt(res.diferencia)}</b></p>
+            <p><span>💵 Cajita spa: efectivo</span><b>{fmt(res.total_spa_efectivo)}</b></p>
+            <p><span>📱 Spa por QR</span><b>{fmt(res.total_spa_qr)}</b></p>
             <p className="estado-cierre">
               {res.estado === 'cuadra' ? '🟢 Cuadra' : '🔴 Descuadre'}
             </p>
@@ -744,9 +749,6 @@ function EstadoTurno({ estado }) {
         <div className="estado-linea"><span>Saldo inicial (contado apertura)</span><b>{fmtLocal(estado.saldoInicial)}</b></div>
         <div className="estado-linea"><span>Ventas SIIGO {estado.tieneArqueoParcial ? '(último arqueo)' : '(sin arqueo aún)'}</span><b>+{fmtLocal(estado.ventasSiigoActual)}</b></div>
         <div className="estado-linea"><span>+ Ingresos</span><b>+{fmtLocal(estado.total_ingresos)}</b></div>
-        {estado.total_spa_efectivo > 0 && (
-        <div className="estado-linea"><span>− SPA Efectivo</span><b>−{fmtLocal(estado.total_spa_efectivo)}</b></div>
-         )}
         <div className="estado-linea"><span>− Egresos</span><b>−{fmtLocal(estado.total_egresos)}</b></div>
         <div className="estado-linea"><span>− Fletes</span><b>−{fmtLocal(estado.total_fletes)}</b></div>
         <div className="estado-linea"><span>− SPA (Transferencia)</span><b>−{fmtLocal(estado.total_spa)}</b></div>
@@ -759,6 +761,8 @@ function EstadoTurno({ estado }) {
           <span>DIFERENCIA</span>
           <b>{cuadra ? '🟢 $0' : (diferencia < 0 ? '🔴 ' : '🟡 +') + fmtLocal(diferencia)}</b>
         </div>
+        <div className="estado-linea"><span>💵 Cajita spa: efectivo (este turno)</span><b>{fmtLocal(estado.total_spa_efectivo)}</b></div>
+        <div className="estado-linea"><span>📱 Spa por QR (este turno)</span><b>{fmtLocal(estado.total_spa_qr)}</b></div>
       </div>
     </div>
   );
